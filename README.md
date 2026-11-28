@@ -9,7 +9,7 @@ Use Orca 1.4.248 or later on macOS or Windows. Install Factory Droid, sign in on
 In Orca, open **Settings → Plugins**, search for **Droid Usage** by **111e111**, and install it. You can also install the tagged version from the terminal:
 
 ```sh
-orca plugin install 111e111/orca-droid-usage@v1.1.0
+orca plugin install 111e111/orca-droid-usage@v1.1.1
 ```
 
 Review the trusted-worker permission and follow Orca’s approval prompt. Open an Orca workspace to see the **Droid** status item. **5h**, **W**, and **M** give the percentages used in the five-hour, weekly, and monthly windows. When Droid reports that Core is active, the item shows **Droid Core**.
