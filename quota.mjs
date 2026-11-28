@@ -1,0 +1,209 @@
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, posix, resolve, win32 } from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const settings = fileURLToPath(new URL('./droid-settings.json', import.meta.url))
+const windowNames = [['fiveHour', '5[- ‑]hour'], ['weekly', 'Weekly'], ['monthly', 'Monthly']]
+
+export function terminalText(raw) {
+  // Discard OSC titles and CSI commands, including ConPTY's cursor positioning.
+  return raw.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/[^\S\r\n]+/g, ' ')
+}
+
+export function readCard(text) {
+  const header = text.lastIndexOf('Usage & Limits')
+  if (header === -1) return null
+  const card = text.slice(header)
+  const selection = /(?:◉|●)\s*(Standard|Droid Core)\b/i.exec(card)
+  if (!selection) return null
+  const windows = {}
+  for (const [key, label] of windowNames) {
+    const re = new RegExp('(?:[│\\r\\n]|^)\\s*' + label + '\\s+(?:(\\d{1,3})\\s*%|(Unlimited|No limit|∞))([^│\\n\\r]*)', 'i')
+    const match = re.exec(card)
+    if (!match || (match[1] && Number(match[1]) > 100)) return null
+    windows[key] = {
+      percent: match[2] ? null : Number(match[1]),
+      reset: match[3].replace(/^[\s↻⟳]+/u, '').trim()
+    }
+  }
+  return { pool: selection[1], windows }
+}
+
+export function hostPaths(platform, home, env, execPath, resourcesPath) {
+  if (!['win32', 'darwin'].includes(platform)) throw new Error('Droid Usage supports macOS and Windows.')
+  const windows = platform === 'win32'
+  const path = windows ? win32 : posix
+  const local = windows ? env.LOCALAPPDATA || path.join(home, 'AppData', 'Local') : path.join(home, 'Library', 'Caches')
+  const cwd = path.join(local, 'OrcaDroidUsage', 'workspace')
+  const roots = [resourcesPath]
+  const dirs = [path.join(home, 'bin')]
+  if (windows) {
+    roots.push(path.join(path.dirname(execPath), 'resources'), path.join(local, 'Programs', 'orca', 'resources'))
+  } else {
+    // A plugin worker may run in an Electron Helper nested inside the outer Orca.app.
+    const bundle = execPath.match(/^(.*?\.app\/Contents)\//i)
+    if (bundle) roots.push(path.join(bundle[1], 'Resources'))
+    roots.push('/Applications/Orca.app/Contents/Resources', path.join(home, 'Applications/Orca.app/Contents/Resources'))
+    dirs.unshift(path.join(home, '.local', 'bin'))
+  }
+  dirs.push(...(env.PATH || '').split(path.delimiter).filter(dir => path.isAbsolute(dir)))
+  if (!windows) dirs.push('/opt/homebrew/bin', '/usr/local/bin')
+  const key = cwd.replace(/[:\\/]+/g, '-').replace(/ /g, '-')
+  const sessionKeys = windows ? ['-' + key] : [key, '-' + key]
+  return {
+    cwd,
+    ptyPackages: [...new Set(roots.filter(Boolean))].map(root => path.join(root, 'node_modules', 'node-pty')),
+    executables: [...new Set(dirs)].map(dir => path.join(dir, windows ? 'droid.exe' : 'droid')),
+    sessionDirs: sessionKeys.map(name => path.join(home, '.factory', 'sessions', name))
+  }
+}
+
+function loadPty(packages) {
+  const match = packages.find(dir => existsSync(join(dir, 'package.json')))
+  if (!match) throw new Error("Could not find the terminal component bundled with Orca.")
+  return require(match)
+}
+
+function droidBinary(executables) {
+  const match = executables.find(file => {
+    try {
+      accessSync(file, constants.X_OK)
+      return statSync(file).isFile()
+    } catch { return false }
+  })
+  if (!match) throw new Error('Could not find an executable Factory Droid CLI on this computer.')
+  return match
+}
+
+export function privateSession(folder, cwd) {
+  // Only consider a session whose first header names this exact private workspace.
+  const normalize = value => process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value)
+  if (!existsSync(folder)) return undefined
+  for (const file of readdirSync(folder)) {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/i.test(file)) continue
+    const fd = openSync(join(folder, file), 'r')
+    try {
+      const prefix = Buffer.alloc(4096)
+      const count = readSync(fd, prefix, 0, prefix.length, 0)
+      const firstLine = prefix.subarray(0, count).toString('utf8').split('\n', 1)[0]
+      const header = JSON.parse(firstLine)
+      if (header.type === 'session_start' && header.id === file.slice(0, -6) &&
+          typeof header.cwd === 'string' && normalize(header.cwd) === normalize(cwd)) {
+        return header.id
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+    } finally {
+      closeSync(fd)
+    }
+  }
+  return undefined
+}
+
+export function openLimits(pty, executable, cwd, sessionId, signal) {
+  const args = ['--settings', settings]
+  if (sessionId) args.push('--resume', sessionId)
+  const term = pty.spawn(executable, args, {
+    cwd, name: 'xterm-256color', cols: 134, rows: 50,
+    env: { ...process.env, TERM: 'xterm-256color', FACTORY_SESSION_KIND: 'local-only', FACTORY_DROID_AUTO_UPDATE_ENABLED: 'false' }
+  })
+  return new Promise((resolve, reject) => {
+    let phase = 'startup'
+    let raw = ''
+    let typeTimer
+    let switchTimer
+    let finished = false
+    const deadline = setTimeout(() => {
+      finish(new Error('Droid did not return its quota. Check /limits in Droid, then click to retry.'))
+    }, 25_000)
+    const stop = () => finish(new Error('Stopped'))
+    function finish(error, card) {
+      if (finished) return
+      finished = true
+      clearTimeout(deadline)
+      clearTimeout(typeTimer)
+      clearTimeout(switchTimer)
+      signal?.removeEventListener('abort', stop)
+      // This PTY belongs exclusively to this read. Closing it also ends its subprocesses.
+      try { term.kill() } catch {}
+      if (error) reject(error)
+      else resolve(card)
+    }
+    function typeCommand() {
+      phase = 'command'
+      raw = ''
+      term.write('/limits')
+    }
+    function inspect(chunk) {
+      if (finished) return
+      if (chunk.includes('\x1b[6n')) term.write('\x1b[1;1R')
+      raw = (raw + chunk).slice(-96000)
+      const text = terminalText(raw)
+      if (/Trust this folder\?/i.test(text)) {
+        return finish(new Error('Droid needs to trust its private quota workspace: ' + cwd))
+      }
+      if (sessionId && /no (?:previous |recent |saved )?sessions? (?:found|to resume|in|exist)|could not find a session|session not found/i.test(text)) {
+        return finish(Object.assign(new Error('The private quota session no longer exists.'), { code: 'NO_SESSION' }))
+      }
+      if (/(?:you (?:are not|aren't) logged in|please (?:log|sign) in to (?:Droid|Factory)|not authenticated)/i.test(text)) {
+        return finish(new Error('Sign in to Droid and click to refresh.'))
+      }
+      if (phase === 'startup' && /(?:for help|to cycle modes|for reasoning)/i.test(text)) {
+        phase = 'ready'
+        typeTimer = setTimeout(typeCommand, 1100)
+      } else if (phase === 'command' && /\/limits\s+(?:Manage|View|Show|Check)\b[^│\r\n]{0,95}(?:usage|limits|overage)/i.test(text)) {
+        // Only submit a recognized slash command. Never press Enter in the billing dialog.
+        phase = 'limits'
+        raw = ''
+        term.write('\r')
+      } else if (phase === 'limits' || phase === 'core') {
+        const card = readCard(text)
+        if (card) {
+          if (phase === 'limits' && card.pool === 'Standard' && /you are (?:currently )?using Droid Core/i.test(text)) {
+            phase = 'core'
+            raw = ''
+            term.write('\t')
+            switchTimer = setTimeout(() => finish(new Error('Droid did not return its active Core quota. Click to retry.')), 2500)
+          } else if (phase === 'limits' || card.pool === 'Droid Core') {
+            finish(null, card)
+          }
+        } else if (/could(?:n't| not) (?:fetch|load) (?:your )?(?:usage|limits)|failed to (?:fetch|load) (?:your )?(?:usage|limits)|no active subscription/i.test(text)) {
+          finish(new Error('Factory did not return quota windows for this account.'))
+        }
+      }
+    }
+    term.onData(chunk => {
+      try { inspect(chunk) } catch { finish(new Error('Could not read the Droid quota screen.')) }
+    })
+    term.onExit(() => {
+      if (!finished) finish(new Error('Droid closed before returning usage.'))
+    })
+    signal?.addEventListener('abort', stop, { once: true })
+    if (signal?.aborted) stop()
+  })
+}
+
+export async function readUsage(signal) {
+  if (signal?.aborted) throw new Error('Stopped')
+  const paths = hostPaths(process.platform, homedir(), process.env, process.execPath, process.resourcesPath)
+  const { cwd } = paths
+  const pty = loadPty(paths.ptyPackages)
+  const executable = droidBinary(paths.executables)
+  mkdirSync(cwd, { recursive: true, mode: 0o700 })
+  let sessionId
+  for (const folder of paths.sessionDirs) {
+    sessionId = privateSession(folder, cwd)
+    if (sessionId) break
+  }
+  try {
+    return await openLimits(pty, executable, cwd, sessionId, signal)
+  } catch (error) {
+    if (!sessionId || error.code !== 'NO_SESSION' || signal?.aborted) throw error
+    return await openLimits(pty, executable, cwd, undefined, signal)
+  }
+}

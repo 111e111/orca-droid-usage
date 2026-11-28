@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "hooksDisabled": true
+  },
+  "cloudSessionSync": false,
+  "ideAutoConnect": false
+}

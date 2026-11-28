@@ -1,0 +1,108 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { hostPaths, openLimits, privateSession, readCard, terminalText } from './quota.mjs'
+import { displayUsage } from './worker.mjs'
+
+const standard = [
+  '│ Usage & Limits │', '│ ◉ Standard | ○ Droid Core | ○ Extra Usage │',
+  '│ 5-hour   0%   Use Droid to start │',
+  '│ Weekly   \x1b[33m42%\x1b[96X\x1b[96C↻ 2 days │',
+  '│ Monthly  17%    ↻ 13 days │'
+].join('\n')
+
+test('the status bar uses all three reported percentages, including a genuine zero', () => {
+  const card = readCard(terminalText(standard))
+  assert.equal(card.pool, 'Standard')
+  assert.deepEqual(card.windows.weekly, { percent: 42, reset: '2 days' })
+  const status = displayUsage(card, new Date())
+  assert.equal(status.text, 'Droid 5h 0% · W 42% · M 17%')
+  assert.match(status.tooltip, /Weekly.*42% used/)
+  assert.equal(status.tone, 'neutral')
+})
+
+test('an unlimited window is distinct from zero, and Core is labeled', () => {
+  const core = standard.replace('◉ Standard | ○ Droid Core', '○ Standard | ◉ Droid Core')
+    .replace('0%   Use Droid to start', 'Unlimited').replace('42%', '100%')
+  const card = readCard(terminalText(core))
+  assert.equal(card.windows.fiveHour.percent, null)
+  const status = displayUsage(card, new Date())
+  assert.match(status.text, /^Droid Core 5h ∞ · W 100%/)
+  assert.equal(status.tone, 'danger')
+})
+
+test('a partial repaint, missing window or invalid percentage is not usage', () => {
+  assert.equal(readCard('/limits Manage credit usage limits'), null)
+  assert.equal(readCard(standard + '\nUsage & Limits\n◉ Standard\n5-hour 0%'), null)
+  assert.equal(readCard(standard.replace('17%', '210%')), null)
+})
+
+test('macOS resolves a Finder-launched app, Factory CLI and private workspace', () => {
+  const paths = hostPaths('darwin', '/Users/Test User', { PATH: '/usr/bin:/bin' },
+    '/Volumes/Apps/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper')
+  assert.equal(paths.cwd, '/Users/Test User/Library/Caches/OrcaDroidUsage/workspace')
+  assert.equal(paths.ptyPackages[0], '/Volumes/Apps/Orca.app/Contents/Resources/node_modules/node-pty')
+  assert.equal(paths.executables[0], '/Users/Test User/.local/bin/droid')
+  assert.ok(paths.executables.includes('/usr/local/bin/droid'))
+  assert.ok(paths.executables.includes('/opt/homebrew/bin/droid'))
+  assert.ok(paths.sessionDirs.includes('/Users/Test User/.factory/sessions/-Users-Test-User-Library-Caches-OrcaDroidUsage-workspace'))
+})
+
+test('Windows reuses the original quota workspace and the per-user Orca installation', () => {
+  const paths = hostPaths('win32', 'C:\\Users\\test', { LOCALAPPDATA: 'D:\\Local', PATH: 'D:\\Tools;.' },
+    'C:\\Program Files\\nodejs\\node.exe')
+  assert.equal(paths.cwd, 'D:\\Local\\OrcaDroidUsage\\workspace')
+  assert.ok(paths.ptyPackages.includes('D:\\Local\\Programs\\orca\\resources\\node_modules\\node-pty'))
+  assert.deepEqual(paths.executables, ['C:\\Users\\test\\bin\\droid.exe', 'D:\\Tools\\droid.exe'])
+  assert.deepEqual(paths.sessionDirs, ['C:\\Users\\test\\.factory\\sessions\\-D-Local-OrcaDroidUsage-workspace'])
+})
+
+test('only a matching session header can be resumed', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'orca-quota-'))
+  const id = '12345678-abcd-4123-8abc-123456789abc'
+  const file = join(dir, id + '.jsonl')
+  t.after(() => { unlinkSync(file); rmdirSync(dir) })
+  const write = header => writeFileSync(file, JSON.stringify(header) + '\n', 'utf8')
+  write({ type: 'session_start', id, cwd: join(dir, 'elsewhere') })
+  assert.equal(privateSession(dir, dir), undefined)
+  write({ type: 'session_start', id: 'different', cwd: dir })
+  assert.equal(privateSession(dir, dir), undefined)
+  write({ type: 'session_start', id, cwd: dir })
+  assert.equal(privateSession(dir, dir), id)
+})
+
+test('Unix terminal redraws with OSC titles and CRLF still show all three windows', () => {
+  const raw = '\x1b]0;Droid\x07\x1b[2J\x1b[H' + standard.replaceAll('\n', '\r\n')
+  assert.deepEqual(readCard(terminalText(raw)), readCard(terminalText(standard)))
+})
+
+test('a private PTY reads the active Core tab and closes after the result', async () => {
+  const writes = []
+  let receive
+  let killed = false
+  const core = standard.replace('◉ Standard | ○ Droid Core', '○ Standard | ◉ Droid Core')
+    .replace('42%', '81%')
+  const output = new Map([
+    ['/limits', '/limits  Manage credit usage limits'], ['\r', standard + '\r\nYou are currently using Droid Core'],
+    ['\t', core]
+  ])
+  const pty = { spawn(executable, args, options) {
+    assert.equal(executable, '/test/droid')
+    assert.deepEqual(args.slice(-2), ['--resume', 'private-session'])
+    assert.equal(options.env.FACTORY_SESSION_KIND, 'local-only')
+    assert.equal(options.cwd, '/test/private')
+    return {
+      onData(callback) { receive = callback; queueMicrotask(() => receive('? for help')) },
+      onExit() {},
+      write(input) { writes.push(input); queueMicrotask(() => receive(output.get(input))) },
+      kill() { killed = true }
+    }
+  } }
+  const card = await openLimits(pty, '/test/droid', '/test/private', 'private-session')
+  assert.equal(card.pool, 'Droid Core')
+  assert.equal(card.windows.weekly.percent, 81)
+  assert.deepEqual(writes, ['/limits', '\r', '\t'])
+  assert.equal(killed, true)
+})
