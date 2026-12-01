@@ -1,6 +1,6 @@
 # Droid Usage for Orca
 
-See how much of your Factory Droid quota you’ve used without leaving Orca. The status bar shows three windows, for example `Droid 5h 0% · W 42% · M 17%`. Hover for reset times and the active usage pool. Click to refresh, or let the plugin update every two minutes.
+See how much of your Factory Droid quota you’ve used without leaving Orca. The status bar shows three windows, for example `Droid 5h 0% · W 42% · M 17%`. Hover to see each window’s usage and time until reset (↻). The last section shows when the reading was updated. Click to refresh, or let the plugin update every two minutes.
 
 ## Install
 
@@ -9,7 +9,7 @@ Use Orca 1.4.248 or later on macOS or Windows. Install Factory Droid, sign in on
 In Orca, open **Settings → Plugins**, search for **Droid Usage** by **111e111**, and install it. You can also install the tagged version from the terminal:
 
 ```sh
-orca plugin install 111e111/orca-droid-usage@v1.1.1
+orca plugin install 111e111/orca-droid-usage@v1.1.2
 ```
 
 Review the trusted-worker permission and follow Orca’s approval prompt. Open an Orca workspace to see the **Droid** status item. **5h**, **W**, and **M** give the percentages used in the five-hour, weekly, and monthly windows. When Droid reports that Core is active, the item shows **Droid Core**.

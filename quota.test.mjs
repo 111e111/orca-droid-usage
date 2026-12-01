@@ -4,7 +4,7 @@ import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hostPaths, openLimits, privateSession, readCard, terminalText } from './quota.mjs'
-import { displayUsage } from './worker.mjs'
+import activate, { deactivate, displayUsage } from './worker.mjs'
 
 const standard = [
   '│ Usage & Limits │', '│ ◉ Standard | ○ Droid Core | ○ Extra Usage │',
@@ -13,13 +13,31 @@ const standard = [
   '│ Monthly  17%    ↻ 13 days │'
 ].join('\n')
 
+test('activation sends the short loading hint to the existing status item', async () => {
+  const calls = []
+  const startup = activate({
+    host: { async call(method, fields) { calls.push([method, fields]) } },
+    commands: { register() {} }
+  })
+  deactivate()
+  await startup
+  assert.deepEqual(calls, [['statusBar.update', { id: 'usage', tooltip: 'Reading usage…' }]])
+})
+
 test('the status bar uses all three reported percentages, including a genuine zero', () => {
   const card = readCard(terminalText(standard))
   assert.equal(card.pool, 'Standard')
   assert.deepEqual(card.windows.weekly, { percent: 42, reset: '2 days' })
-  const status = displayUsage(card, new Date())
+  const time = new Date(2026, 0, 1, 9, 41, 27)
+  const status = displayUsage(card, time)
   assert.equal(status.text, 'Droid 5h 0% · W 42% · M 17%')
-  assert.match(status.tooltip, /Weekly.*42% used/)
+  const updated = time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  assert.deepEqual(status.tooltip.split('\u2003│\u2003'), [
+    '5 hours\u20020% used\u2002Starts on first use',
+    'Weekly\u200242% used\u2002↻ 2 days',
+    'Monthly\u200217% used\u2002↻ 13 days',
+    'Updated ' + updated + ' · Every 2 min · Click to refresh'
+  ])
   assert.equal(status.tone, 'neutral')
 })
 
@@ -30,6 +48,8 @@ test('an unlimited window is distinct from zero, and Core is labeled', () => {
   assert.equal(card.windows.fiveHour.percent, null)
   const status = displayUsage(card, new Date())
   assert.match(status.text, /^Droid Core 5h ∞ · W 100%/)
+  assert.equal(status.tooltip.split('│')[0].trimEnd(), '5 hours\u2002Unlimited')
+  assert.doesNotMatch(status.tooltip, /Factory Droid|Standard|Droid Core/)
   assert.equal(status.tone, 'danger')
 })
 

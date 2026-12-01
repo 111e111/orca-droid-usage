@@ -119,7 +119,7 @@ export function openLimits(pty, executable, cwd, sessionId, signal) {
     let switchTimer
     let finished = false
     const deadline = setTimeout(() => {
-      finish(new Error('Droid did not return its quota. Check /limits in Droid, then click to retry.'))
+      finish(new Error('Quota request timed out. Check /limits in Droid.'))
     }, 25_000)
     const stop = () => finish(new Error('Stopped'))
     function finish(error, card) {
@@ -151,7 +151,7 @@ export function openLimits(pty, executable, cwd, sessionId, signal) {
         return finish(Object.assign(new Error('The private quota session no longer exists.'), { code: 'NO_SESSION' }))
       }
       if (/(?:you (?:are not|aren't) logged in|please (?:log|sign) in to (?:Droid|Factory)|not authenticated)/i.test(text)) {
-        return finish(new Error('Sign in to Droid and click to refresh.'))
+        return finish(new Error('Sign in to Droid.'))
       }
       if (phase === 'startup' && /(?:for help|to cycle modes|for reasoning)/i.test(text)) {
         phase = 'ready'
@@ -168,7 +168,7 @@ export function openLimits(pty, executable, cwd, sessionId, signal) {
             phase = 'core'
             raw = ''
             term.write('\t')
-            switchTimer = setTimeout(() => finish(new Error('Droid did not return its active Core quota. Click to retry.')), 2500)
+            switchTimer = setTimeout(() => finish(new Error('The active Core quota is unavailable.')), 2500)
           } else if (phase === 'limits' || card.pool === 'Droid Core') {
             finish(null, card)
           }

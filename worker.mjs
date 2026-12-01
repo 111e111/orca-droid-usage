@@ -1,7 +1,10 @@
 import { readUsage } from './quota.mjs'
 
-const intervalMs = 2 * 60 * 1000
+const refreshMinutes = 2
 const windows = [['fiveHour', '5h', '5 hours'], ['weekly', 'W', 'Weekly'], ['monthly', 'M', 'Monthly']]
+// Orca renders the tooltip as plain HTML text and collapses ordinary whitespace.
+const sectionGap = '\u2003│\u2003'
+const fieldGap = '\u2002'
 let pollTimer
 let controller
 
@@ -10,18 +13,21 @@ export function displayUsage(card, time) {
   const fields = windows.map(([key, short, full]) => {
     const { percent, reset } = card.windows[key]
     const value = percent === null ? '∞' : String(percent) + '%'
-    return { percent, compact: short + ' ' + value, detail: full + '   ' + (percent === null ? 'Unlimited' : value + ' used') + (reset ? '  ·  ' + reset : '') }
+    const details = [full, percent === null ? 'Unlimited' : value + ' used']
+    if (reset) details.push(reset === 'Use Droid to start' ? 'Starts on first use' : '↻ ' + reset)
+    return { percent, compact: short + ' ' + value, detail: details.join(fieldGap) }
   })
   const peak = Math.max(0, ...fields.map(field => field.percent || 0))
-  const updated = time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const updated = time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const footer = 'Updated ' + updated + ' · Every ' + refreshMinutes + ' min · Click to refresh'
   return {
     text: label + ' ' + fields.map(field => field.compact).join(' · '),
-    tooltip: ['Factory Droid · ' + card.pool, ...fields.map(field => field.detail), 'Updated ' + updated + ' · Refreshes every 2 min', 'Click to refresh'].join('\n'),
+    tooltip: [...fields.map(field => field.detail), footer].join(sectionGap),
     tone: peak >= 100 ? 'danger' : peak >= 80 ? 'warning' : 'neutral'
   }
 }
 
-export default function activate(orca) {
+export default async function activate(orca) {
   controller = new AbortController()
   const signal = controller.signal
   let pending
@@ -37,7 +43,7 @@ export default function activate(orca) {
       if (signal.aborted) return
       fields = {
         text: last ? 'Droid · stale' : 'Droid · unavailable',
-        tooltip: last ? error.message + '\nLast successful reading\n' + last.tooltip : error.message + '\nClick to retry',
+        tooltip: [error.message, last ? 'Last reading' + fieldGap + last.tooltip : 'Click to retry'].join(sectionGap),
         tone: 'warning'
       }
     }
@@ -48,8 +54,15 @@ export default function activate(orca) {
     return pending
   }
   orca.commands.register('refresh', () => { void refresh() })
+  // The existing marketplace item can show the loading hint before the first quota read.
+  try {
+    await update({ tooltip: 'Reading usage…' })
+  } catch {
+    // The first quota reading will try the host again.
+  }
+  if (signal.aborted) return
   void refresh()
-  pollTimer = setInterval(refresh, intervalMs)
+  pollTimer = setInterval(refresh, refreshMinutes * 60_000)
 }
 
 export function deactivate() {

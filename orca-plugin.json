@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "droid-usage",
   "name": "Droid Usage",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Factory Droid quota usage in the Orca status bar. Click to refresh the five-hour, weekly and monthly windows.",
   "cover": {
     "path": "assets/cover.jpg",
