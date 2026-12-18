@@ -16,19 +16,22 @@ export function terminalText(raw) {
 }
 
 export function readCard(text) {
-  const header = text.lastIndexOf('Usage & Limits')
+  // Droid 1.36 renamed the "Usage & Limits" card to "Rate limits".
+  const header = Math.max(text.lastIndexOf('Usage & Limits'), text.lastIndexOf('Rate limits'))
   if (header === -1) return null
   const card = text.slice(header)
   const selection = /(?:◉|●)\s*(Standard|Droid Core)\b/i.exec(card)
   if (!selection) return null
   const windows = {}
   for (const [key, label] of windowNames) {
-    const re = new RegExp('(?:[│\\r\\n]|^)\\s*' + label + '\\s+(?:(\\d{1,3})\\s*%|(Unlimited|No limit|∞))([^│\\n\\r]*)', 'i')
+    const re = new RegExp('(?:[│\\r\\n]|^)\\s*' + label + '\\s+(?:(\\d{1,3})\\s*%(?:\\s*(used|left|remaining)\\b)?|(Unlimited|No limit|∞))([^│\\n\\r]*)', 'i')
     const match = re.exec(card)
     if (!match || (match[1] && Number(match[1]) > 100)) return null
+    // Newer screens report the share left; the status bar always shows the share used.
+    const left = /^(?:left|remaining)$/i.test(match[2] || '')
     windows[key] = {
-      percent: match[2] ? null : Number(match[1]),
-      reset: match[3].replace(/^[\s↻⟳]+/u, '').trim()
+      percent: match[3] ? null : left ? 100 - Number(match[1]) : Number(match[1]),
+      reset: match[4].replace(/^[\s↻⟳]+/u, '').trim()
     }
   }
   return { pool: selection[1], windows }

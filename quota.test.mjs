@@ -126,3 +126,46 @@ test('a private PTY reads the active Core tab and closes after the result', asyn
   assert.deepEqual(writes, ['/limits', '\r', '\t'])
   assert.equal(killed, true)
 })
+
+// Screen text captured from Droid CLI 1.36.1, which reports the share left.
+const rateLimits = [
+  '│ ⓘ How Factory\'s usage works │',
+  '│ ● You are using Standard Usage. │',
+  '╰──────╯', '╭──────╮',
+  '│ Rate limits │', '│ │',
+  '│ ◉ Standard | ○ Droid Core | ○ Extra Usage │', '│ │',
+  '│ 5-hour 89% left ↻ 4h 30min │', '│ ██████░░░░ │', '│ │',
+  '│ Weekly 78% left ↻ 5 days │', '│ ██████░░░░ │', '│ │',
+  '│ Monthly 36% left ↻ 7 days │', '│ ██████░░░░ │', '│ │',
+  '│ When limit is reached │', '│ > Switch to Droid Core │',
+  '╰──────╯', ' ↑↓ navigate Enter select Tab switch tab Esc close'
+].join('\r\n')
+
+test('the Rate limits card converts the share left into the share used', () => {
+  const card = readCard(terminalText(rateLimits))
+  assert.deepEqual(card, { pool: 'Standard', windows: {
+    fiveHour: { percent: 11, reset: '4h 30min' },
+    weekly: { percent: 22, reset: '5 days' },
+    monthly: { percent: 64, reset: '7 days' }
+  } })
+  assert.equal(displayUsage(card, new Date()).text, 'Droid 5h 11% · W 22% · M 64%')
+  assert.equal(readCard(terminalText(rateLimits.replace('36% left', '0% left'))).windows.monthly.percent, 100)
+  assert.equal(readCard(terminalText(rateLimits.replace('78% left', '78% used'))).windows.weekly.percent, 78)
+})
+
+test('a private PTY reads the Rate limits card without switching tabs on Standard', async () => {
+  const writes = []
+  let receive
+  const output = new Map([['/limits', '/limits Manage credit usage limits and overage preferences'], ['\r', rateLimits]])
+  const pty = { spawn() {
+    return {
+      onData(callback) { receive = callback; queueMicrotask(() => receive('? for help')) },
+      onExit() {},
+      write(input) { writes.push(input); queueMicrotask(() => receive(output.get(input))) },
+      kill() {}
+    }
+  } }
+  const card = await openLimits(pty, '/test/droid', '/test/private')
+  assert.equal(card.windows.fiveHour.percent, 11)
+  assert.deepEqual(writes, ['/limits', '\r'])
+})
