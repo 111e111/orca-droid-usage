@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url'
 const require = createRequire(import.meta.url)
 const settings = fileURLToPath(new URL('./droid-settings.json', import.meta.url))
 const windowNames = [['fiveHour', '5[- ‑]hour'], ['weekly', 'Weekly'], ['monthly', 'Monthly']]
+// Text that shows the /limits dialog has opened, even if its card layout is unfamiliar.
+const limitsDialog = /Rate limits|Usage & Limits|Tab switch tab|Esc close/i
+export const unreadableScreen = "Droid's /limits screen has changed and can't be read. Update Droid Usage."
 
 export function terminalText(raw) {
   // Discard OSC titles and CSI commands, including ConPTY's cursor positioning.
@@ -108,7 +111,7 @@ export function privateSession(folder, cwd) {
   return undefined
 }
 
-export function openLimits(pty, executable, cwd, sessionId, signal) {
+export function openLimits(pty, executable, cwd, sessionId, signal, formatGraceMs = 8000) {
   const args = ['--settings', settings]
   if (sessionId) args.push('--resume', sessionId)
   const term = pty.spawn(executable, args, {
@@ -120,6 +123,7 @@ export function openLimits(pty, executable, cwd, sessionId, signal) {
     let raw = ''
     let typeTimer
     let switchTimer
+    let formatTimer
     let finished = false
     const deadline = setTimeout(() => {
       finish(new Error('Quota request timed out. Check /limits in Droid.'))
@@ -131,6 +135,7 @@ export function openLimits(pty, executable, cwd, sessionId, signal) {
       clearTimeout(deadline)
       clearTimeout(typeTimer)
       clearTimeout(switchTimer)
+      clearTimeout(formatTimer)
       signal?.removeEventListener('abort', stop)
       // This PTY belongs exclusively to this read. Closing it also ends its subprocesses.
       try { term.kill() } catch {}
@@ -170,6 +175,7 @@ export function openLimits(pty, executable, cwd, sessionId, signal) {
           if (phase === 'limits' && card.pool === 'Standard' && /you are (?:currently )?using Droid Core/i.test(text)) {
             phase = 'core'
             raw = ''
+            clearTimeout(formatTimer)
             term.write('\t')
             switchTimer = setTimeout(() => finish(new Error('The active Core quota is unavailable.')), 2500)
           } else if (phase === 'limits' || card.pool === 'Droid Core') {
@@ -177,6 +183,9 @@ export function openLimits(pty, executable, cwd, sessionId, signal) {
           }
         } else if (/could(?:n't| not) (?:fetch|load) (?:your )?(?:usage|limits)|failed to (?:fetch|load) (?:your )?(?:usage|limits)|no active subscription/i.test(text)) {
           finish(new Error('Factory did not return quota windows for this account.'))
+        } else if (phase === 'limits' && !formatTimer && limitsDialog.test(text)) {
+          // Allow the dialog to finish repainting before treating it as an unknown layout.
+          formatTimer = setTimeout(() => finish(new Error(unreadableScreen)), formatGraceMs)
         }
       }
     }

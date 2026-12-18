@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hostPaths, openLimits, privateSession, readCard, terminalText } from './quota.mjs'
+import { hostPaths, openLimits, privateSession, readCard, terminalText, unreadableScreen } from './quota.mjs'
 import activate, { deactivate, displayUsage } from './worker.mjs'
 
 const standard = [
@@ -168,4 +168,41 @@ test('a private PTY reads the Rate limits card without switching tabs on Standar
   const card = await openLimits(pty, '/test/droid', '/test/private')
   assert.equal(card.windows.fiveHour.percent, 11)
   assert.deepEqual(writes, ['/limits', '\r'])
+})
+
+test('an unfamiliar limits dialog fails quickly with a clear message instead of timing out', async () => {
+  let receive
+  let killed = false
+  const changed = rateLimits.replaceAll('% left', ' percent remaining')
+  const output = new Map([['/limits', '/limits Manage credit usage limits and overage preferences'], ['\r', changed]])
+  const pty = { spawn() {
+    return {
+      onData(callback) { receive = callback; queueMicrotask(() => receive('? for help')) },
+      onExit() {},
+      write(input) { queueMicrotask(() => receive(output.get(input))) },
+      kill() { killed = true }
+    }
+  } }
+  const started = Date.now()
+  await assert.rejects(openLimits(pty, '/test/droid', '/test/private', undefined, undefined, 50), { message: unreadableScreen })
+  assert.ok(Date.now() - started < 3000)
+  assert.equal(killed, true)
+})
+
+test('a dialog that finishes repainting within the grace period is still read', async () => {
+  let receive
+  const [head, tail] = [rateLimits.slice(0, rateLimits.indexOf('│ 5-hour')), rateLimits.slice(rateLimits.indexOf('│ 5-hour'))]
+  const pty = { spawn() {
+    return {
+      onData(callback) { receive = callback; queueMicrotask(() => receive('? for help')) },
+      onExit() {},
+      write(input) {
+        if (input === '/limits') queueMicrotask(() => receive('/limits Manage credit usage limits'))
+        else { queueMicrotask(() => receive(head)); setTimeout(() => receive(tail), 100) }
+      },
+      kill() {}
+    }
+  } }
+  const card = await openLimits(pty, '/test/droid', '/test/private', undefined, undefined, 1000)
+  assert.equal(card.windows.monthly.percent, 64)
 })
