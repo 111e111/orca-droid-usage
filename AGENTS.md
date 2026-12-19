@@ -1,0 +1,13 @@
+# Repository Rules
+
+## Hard Rule: Public Release Scope (No Install Count)
+
+- **Never add Orca Community install-count fetching, display, storage, or notification features to this repository.**
+- Public releases published from this repository (`111e111.droid-usage`) must remain strictly focused on reading and displaying Factory Droid quota usage, with `"capabilities": []` in `orca-plugin.json`.
+- Install-count tracking/display belongs **only** in the maintainer's separate private local-only plugin copy and must never be ported, merged, or pushed into this public repository.
+
+## Release Notes
+
+- Do **not** add symlinks to this repository (Orca's community plugin validator rejects symlinks).
+- Before tagging a new release (`vX.Y.Z`), verify with `orca plugin validate .` and `orca plugin test .`.
+- Pushing a `vX.Y.Z` tag automatically updates the Orca Community catalog; optionally create a matching GitHub Release for release notes and watcher notifications.
