@@ -11,3 +11,7 @@
 - Do **not** add symlinks to this repository (Orca's community plugin validator rejects symlinks).
 - Before tagging a new release (`vX.Y.Z`), verify with `orca plugin validate .` and `orca plugin test .`.
 - Pushing a `vX.Y.Z` tag automatically updates the Orca Community catalog; optionally create a matching GitHub Release for release notes and watcher notifications.
+
+## Multi-Agent Workflow
+
+- Follow `docs/workflow.md` (Single-Agent First, Orca Run roles, model & effort selection, cross-model read-only review, and owner gates) and the spec templates in `docs/runs/`.
