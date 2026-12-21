@@ -44,7 +44,7 @@ Match reasoning effort to decision entropy rather than defaulting every worker t
 
 ## Gate policy
 
-- **Always requires owner approval:** pushing to remote, merging to `main`, creating/pushing `vX.Y.Z` tags (which automatically update the Orca Community catalog), publishing GitHub Releases, changing `orca-plugin.json` permissions/capabilities, or changing `AGENTS.md` hard rules.
+- **Always requires owner approval:** pushing to remote, merging to `main`, creating/pushing `vX.Y.Z` tags (which automatically update the Orca Community catalog), publishing GitHub Releases, changing `orca-plugin.json` permissions/capabilities, or changing `AGENTS.md` hard rules. (Exception: when the owner explicitly triggers interactive end-of-session archiving, archived doc changes may be committed and pushed directly after a clean privacy/secret check—never for tags, releases, or unapproved hard-rule changes.)
 
 ## Worktree environment
 
