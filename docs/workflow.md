@@ -75,6 +75,12 @@ orca plugin validate . && orca plugin test .
 - Do **not** add symlinks anywhere in the repository (`orca plugin validate .` rejects symlinks).
 - Live Factory Droid CLI (`/limits`) and Orca status bar UI verification require the owner's local signed-in environment; mark those checks as needs-human rather than faking results.
 
+## Keeping `main` clean (pre-write isolation)
+
+- Before the first write in a `main` session, run `git status --short` and `git worktree list`. Treat another listed worktree as active if it has unmerged commits or uncommitted changes.
+- If another worktree is active, `main` already has uncommitted changes, or the edit is non-trivial (more than two files, multi-step, or beyond a small doc/archive edit), do not edit `main` directly: create a child worktree (`orca worktree create --name <slug> --base-branch main --json`) and perform edits, checks, and commits in that new path from the same session (plain `orca-cli`, no `/orchestration` Run required). A new worktree omits `main`'s uncommitted changes; ask the owner if the task depends on them.
+- Direct edits on `main` are allowed only for (1) tiny, clean, single-session doc or archive edits (1–2 files) when `main` is clean and no other worktree is active, or (2) the single coordinator's Run bookkeeping and approved integration merges when `main` has no foreign uncommitted edits. Merging any worktree branch back to `main` still follows the Gate policy above; remove a single-session child worktree after it merges.
+
 ## Cleanup
 
 After merge: release settled workers, remove their child worktrees, and keep local branches if helpful for history (ask the owner first if they want to inspect worker chats).
