@@ -1,6 +1,6 @@
 # Review <id>: <title of the task under review>
 
-<!-- L2 template; keep a copy at docs/runs/review-spec.md. Create or start this review only after the worker reports a reviewable branch, and fill <branch> from that report. The reviewer must be a different model from the worker. Read-only. -->
+<!-- L2 template; keep a copy at docs/runs/review-spec.md. Create or start this review only after the worker reports a reviewable branch, and fill <branch> from that report. The reviewer must be a different model from the worker. Read-only. For a merge-gate council, start two or more reviews from this spec on different models; reviewers do not read each other's reports. -->
 
 ## Goal
 

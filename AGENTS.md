@@ -14,7 +14,8 @@
 
 ## Multi-Agent Workflow
 
-- Follow `docs/workflow.md` (Single-Agent First, Orca Run roles, model & effort selection, cross-model read-only review, and owner gates) and the spec templates in `docs/runs/`.
+- Follow `docs/workflow.md` (Single-Agent First, Orca Run roles, model & effort selection, optional quality steps, cross-model read-only review, and owner gates) and the spec templates in `docs/runs/`.
+- **Independent review default** (when the writer is not on a Gemini model): Antigravity on `gemini-4-neon-high` — preferred as a read-only Orca worker (`orca orchestration worker-start --environment local --agent antigravity --model gemini-4-neon-high --worktree current --spec-file <review-spec>`), or headless `agy -p "<review prompt>" --model gemini-4-neon-high --settings scripts/agy-review-settings.json` (never `--mode plan` or `--dangerously-skip-permissions`). Confirm afterwards that the working tree and `HEAD` are unchanged. When the writer is on a Gemini model or Antigravity is unavailable, use a non-Gemini reviewer (Droid reviewer subagent or Orca `--agent droid` / `--agent claude`).
 
 ## Session Archiving & Memory
 

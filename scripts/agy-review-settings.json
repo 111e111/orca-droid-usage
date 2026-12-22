@@ -1,0 +1,49 @@
+{
+  "agentMode": "",
+  "toolPermission": "request-review",
+  "permissions": {
+    "allow": [
+      "command(git log)",
+      "command(git diff)",
+      "command(git show)",
+      "command(git status)",
+      "command(git rev-parse)",
+      "command(orca plugin validate)",
+      "command(orca plugin test)",
+      "command(ls)",
+      "command(cat)",
+      "command(head)",
+      "command(tail)",
+      "command(grep)",
+      "command(wc)",
+      "read_file(*)",
+      "read_url(*)"
+    ],
+    "deny": [
+      "write_file(*)",
+      "execute_url(*)",
+      "mcp(*)",
+      "command(rg)",
+      "command(rm)",
+      "command(mv)",
+      "command(cp)",
+      "command(tee)",
+      "command(touch)",
+      "command(git commit)",
+      "command(git push)",
+      "command(git reset)",
+      "command(git checkout)",
+      "command(git switch)",
+      "command(git restore)",
+      "command(git stash)",
+      "command(git rebase)",
+      "command(git merge)",
+      "command(git tag)",
+      "command(git branch)",
+      "command(git add)",
+      "command(git rm)",
+      "command(git apply)",
+      "command(git config)"
+    ]
+  }
+}

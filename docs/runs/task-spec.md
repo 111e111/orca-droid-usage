@@ -12,6 +12,7 @@
 - Base branch: `main` (or `<base>`)
 - Worktree and branch: `<worktree / branch>`
 - Parallel workers and owned files: `<other workers and which files they own>`
+- Model and effort: `<model id>` at `<effort level>` (`routine` or `complex`, per `docs/workflow.md`)
 
 If your worktree is not a checkout of `orca-droid-usage`, stop and ask the coordinator before editing anything; do not create your own checkout.
 
@@ -42,4 +43,5 @@ The final report must contain:
 - one line per changed file;
 - full output of `orca plugin validate . && orca plugin test .`;
 - `git log --oneline <base>..HEAD` and `git status --short` (clean);
+- whether the model and effort fit the task (`too low`, `right`, `more than needed`);
 - anything you were unsure about, could not verify without live Droid/Orca UI, or did not finish.

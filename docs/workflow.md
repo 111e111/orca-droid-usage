@@ -17,6 +17,7 @@ How larger `orca-droid-usage` tasks run with several agents. Repository files (`
 - **Use a subagent:** for a bounded side task inside a session (focused research, targeted inspection) that needs no worktree or gate.
 - **Use an Orca Run:** only when there are at least two independent parts (separate files, no dependency on each other's results) and `orca plugin validate . && orca plugin test .` covers them.
 - **Parallelism limit:** at most 2–3 workers at once; split strictly by files touched so two workers never edit the same file. The coordinator owns shared docs (`AGENTS.md`, `README.md`, release notes) unless delegated to a single worker.
+- **One writer per coupled unit:** extra agents contribute judgement (proposals, independent reviews), not concurrent edits to the same files.
 
 ## Model & effort selection
 
@@ -26,6 +27,23 @@ Match reasoning effort to decision entropy rather than defaulting every worker t
 - **Worker — routine** (docs, focused unit tests, localized edits): **Medium** (or lighter).
 - **Worker — complex** (PTY/terminal parsing, worker lifecycle, concurrency/timeout bugs, cross-module refactors): **High**.
 - **Reviewer** (independent cross-model review): **High**, on a **different model** from the worker.
+- **Re-check across model generations:** these effort levels are "how" rules; re-check them when the main model moves to a new generation or about every three Runs (stress test in `project-bootstrap`'s `guide/tiers.md`).
+
+## Optional quality steps (proposed)
+
+Use only when the trigger holds; prune at a retro if a step stops changing decisions (see `project-bootstrap`'s `guide/orca-runs.md`):
+
+- **Decision council:** for expensive-to-reverse design or interface choices, ask 2–3 different models independently with the same context; give the owner options with why and why not.
+- **Spec check:** for Runs with three or more workers or a cross-repository split, a model other than the coordinator reads the specs read-only before any worker starts (disjoint editable files, checkable criteria, missing constraints).
+- **Merge-gate council:** high-risk change classes (`orca-plugin.json`, `worker.mjs` PTY/lifecycle handling, `AGENTS.md` hard rules, or release-affecting changes) get 2 independent read-only reviews on different models from the same review spec, without reviewers reading each other's reports; other changes keep one reviewer.
+
+## Independent review setup
+
+- **Default reviewer** (when the writer is not on a Gemini model): Antigravity on `gemini-4-neon-high`.
+  - **Preferred (Orca):** `orca orchestration worker-start --environment local --agent antigravity --model gemini-4-neon-high --worktree current --spec-file <read-only review spec>` (reports back through Orca; spec must state read-only).
+  - **Alternative (without Orca, or when permissions must be enforced):** `agy -p "<review prompt>" --model gemini-4-neon-high --settings scripts/agy-review-settings.json`. Never add `--mode plan` or `--dangerously-skip-permissions`.
+  - Either way, confirm afterwards that the working tree and `HEAD` are unchanged.
+- **Fallback reviewer** (when the writer is on a Gemini model, or Antigravity is unavailable): a reviewer on another model (a Droid reviewer subagent when writing from Droid, otherwise an Orca worker of a non-Gemini agent such as `--agent droid` or `--agent claude`).
 
 ## Where Run files live
 
@@ -34,11 +52,11 @@ Match reasoning effort to decision entropy rather than defaulting every worker t
 
 ## Lifecycle
 
-1. Discover read-only, then bring open design/scope questions to the owner as multiple choice with a recommendation.
-2. Create the Run and one self-contained spec per independent part (`docs/runs/task-spec.md`). Create or start each review task (`docs/runs/review-spec.md`) only after its worker reports a reviewable branch.
+1. Discover read-only, then bring open design/scope questions to the owner as multiple choice with a recommendation (running a decision council first if the choice is expensive to reverse).
+2. Create the Run and one self-contained spec per independent part (`docs/runs/task-spec.md`, recording model and effort); run a spec check if the Run has 3+ workers or spans repositories. Create or start each review task (`docs/runs/review-spec.md`) only after its worker reports a reviewable branch.
 3. Start workers in child worktrees of `orca-droid-usage`; if the coordinator's workspace is in another project, name the target repository and machine explicitly. Label each worktree and tell the owner what to watch.
 4. Wait for reports; never poll. Answer spec questions; forward real decisions to the owner.
-5. Read each report (a succeeded report may still list problems), verify claims yourself (re-run `orca plugin validate . && orca plugin test .` on the integrated branch; confirm scope and hard rules), then run a cross-model read-only review. Fixes go back to the original worker, then the reviewer confirms.
+5. Read each report (a succeeded report may still list problems), verify claims yourself (re-run `orca plugin validate . && orca plugin test .` on the integrated branch; confirm scope and hard rules), then run a cross-model read-only review (or a merge-gate council of 2 independent models for high-risk classes listed above). Fixes go back to the original worker, then the reviewer confirms.
 6. Gate in chat: outcome-first summary with clear options (`merge` / `revise` / `drop`); record the answer on the Orca gate.
 7. Merge in the agreed order; push or tag (`vX.Y.Z`) only when explicitly approved by the owner; clean up; hold a short retro.
 
