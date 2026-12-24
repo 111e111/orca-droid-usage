@@ -27,7 +27,7 @@ export function readCard(text) {
   if (!selection) return null
   const windows = {}
   for (const [key, label] of windowNames) {
-    const re = new RegExp('(?:[│\\r\\n]|^)\\s*' + label + '\\s+(?:(\\d{1,3})\\s*%(?:\\s*(used|left|remaining)\\b)?|(Unlimited|No limit|∞))([^│\\n\\r]*)', 'i')
+    const re = new RegExp('(?:[│\\r\\n]|^)\\s*' + label + '\\s+(?:(\\d{1,3})\\s*%(?:\\s*(used|left|remaining)\\b)?|(Unlimited|No limit|∞))([^│\\n\\r]*)[│\\r\\n]', 'i')
     const match = re.exec(card)
     if (!match || (match[1] && Number(match[1]) > 100)) return null
     // Newer screens report the share left; the status bar always shows the share used.

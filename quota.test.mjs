@@ -206,3 +206,25 @@ test('a dialog that finishes repainting within the grace period is still read', 
   const card = await openLimits(pty, '/test/droid', '/test/private', undefined, undefined, 1000)
   assert.equal(card.windows.monthly.percent, 64)
 })
+
+test('a Monthly row split across PTY chunks waits for the reset text before finishing', async () => {
+  const splitAt = rateLimits.indexOf(' ↻ 7 days')
+  const [head, tail] = [rateLimits.slice(0, splitAt), rateLimits.slice(splitAt)]
+  assert.equal(readCard(terminalText(head)), null)
+  // Without "left", 36% would be read as the share used instead of 64%.
+  assert.equal(readCard(terminalText(rateLimits.slice(0, rateLimits.lastIndexOf(' left')))), null)
+  let receive
+  const pty = { spawn() {
+    return {
+      onData(callback) { receive = callback; queueMicrotask(() => receive('? for help')) },
+      onExit() {},
+      write(input) {
+        if (input === '/limits') queueMicrotask(() => receive('/limits Manage credit usage limits'))
+        else { queueMicrotask(() => receive(head)); setTimeout(() => receive(tail), 50) }
+      },
+      kill() {}
+    }
+  } }
+  const card = await openLimits(pty, '/test/droid', '/test/private', undefined, undefined, 1000)
+  assert.deepEqual(card.windows.monthly, { percent: 64, reset: '7 days' })
+})
