@@ -1,5 +1,7 @@
 # Multi-Agent Workflow (Orca)
 
+<!-- project-bootstrap: templates/L2/workflow.md@c25495a -->
+
 How larger `orca-droid-usage` tasks run with several agents. Repository files (`AGENTS.md`, `orca-plugin.json`, `README.md`, and `docs/`) are the source of truth; chats and Orca mail are transport only. For Orca CLI commands, see `orca skills get orchestration` and `orca skills get orca-cli`.
 
 ## Roles

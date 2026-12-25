@@ -1,6 +1,7 @@
 # Task <id>: <title>
 
 <!-- L2 template; keep a copy at docs/runs/task-spec.md. The coordinator saves each filled spec under docs/runs/<YYYY-MM-DD>-<slug>/. A worker sees only this spec: make it self-contained. Do not refer to "the discussion above". -->
+<!-- project-bootstrap: templates/L2/task-spec.md@c25495a -->
 
 ## Goal
 
