@@ -83,11 +83,21 @@ export function bunPty(bun) {
       })
       return {
         onData(callback) { receive = callback },
-        onExit(callback) { child.exited.then(callback, callback) },
+        onExit(callback) {
+          // The last output can arrive after the process exits; node-pty allows it 200 ms too.
+          const drained = () => setTimeout(callback, 200)
+          child.exited.then(drained, drained)
+        },
         write(input) { child.terminal.write(input) },
         kill() {
-          // Windows can block on closing a terminal whose process is still running.
-          try { child.kill(process.platform === 'win32' ? undefined : 'SIGHUP') } finally { child.terminal.close() }
+          const close = () => child.terminal.close()
+          if (process.platform === 'win32') {
+            // Closing a Windows terminal can block while its process is still running.
+            child.exited.then(close, close)
+            child.kill()
+          } else {
+            try { child.kill('SIGHUP') } finally { close() }
+          }
         }
       }
     }

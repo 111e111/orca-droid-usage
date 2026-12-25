@@ -229,14 +229,18 @@ test('a Monthly row split across PTY chunks waits for the reset text before fini
   assert.deepEqual(card.windows.monthly, { percent: 64, reset: '7 days' })
 })
 
-test('under Bun, usage is read through its own terminal instead of node-pty', async () => {
+test('under Bun, usage is read through its own terminal instead of node-pty', async t => {
+  const previous = process.env.BUN_OPTIONS
+  process.env.BUN_OPTIONS = '--smol'
+  t.after(() => { if (previous === undefined) delete process.env.BUN_OPTIONS; else process.env.BUN_OPTIONS = previous })
   const writes = []
   const calls = []
   let command
   let options
+  let exit
   const child = {
-    exited: new Promise(() => {}),
-    kill(signal) { calls.push(['kill', signal]) },
+    exited: new Promise(resolve => { exit = resolve }),
+    kill(signal) { calls.push(['kill', signal]); exit(0) },
     terminal: {
       write(input) { writes.push(input); queueMicrotask(() => send(output.get(input))) },
       close() { calls.push(['close']) }
@@ -260,14 +264,25 @@ test('under Bun, usage is read through its own terminal instead of node-pty', as
   assert.equal(options.env.FACTORY_SESSION_KIND, 'local-only')
   assert.equal(options.env.BUN_OPTIONS, undefined)
   assert.deepEqual([options.terminal.cols, options.terminal.rows], [134, 50])
+  await child.exited
   assert.deepEqual(calls, [['kill', process.platform === 'win32' ? undefined : 'SIGHUP'], ['close']])
 })
 
 test('under Bun, Droid closing early is reported instead of timing out', async () => {
+  let closed = false
   const pty = loadPty([], { Terminal: class {}, spawn() {
-    return { exited: Promise.resolve(1), kill() {}, terminal: { write() {}, close() {} } }
+    return { exited: Promise.resolve(1), kill() {}, terminal: { write() {}, close() { closed = true } } }
   } })
   await assert.rejects(openLimits(pty, '/test/droid', '/test/private'), { message: 'Droid closed before returning usage.' })
+  assert.equal(closed, true)
+})
+
+test('under Bun, output that arrives just after Droid exits is still used', async () => {
+  const pty = loadPty([], { Terminal: class {}, spawn(_command, { terminal }) {
+    setTimeout(() => terminal.data(undefined, Buffer.from('Session not found')), 20)
+    return { exited: Promise.resolve(1), kill() {}, terminal: { write() {}, close() {} } }
+  } })
+  await assert.rejects(openLimits(pty, '/test/droid', '/test/private', 'private-session'), { code: 'NO_SESSION' })
 })
 
 test('without Bun, a missing node-pty is still reported', () => {
