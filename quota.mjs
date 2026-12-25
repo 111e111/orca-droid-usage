@@ -69,7 +69,33 @@ export function hostPaths(platform, home, env, execPath, resourcesPath) {
   }
 }
 
-function loadPty(packages) {
+// Orca 1.4.321 runs plugins under Bun, where node-pty loses the terminal as soon as it opens.
+export function bunPty(bun) {
+  return {
+    spawn(executable, args, { cwd, name, cols, rows, env }) {
+      const decoder = new TextDecoder()
+      let receive = () => {}
+      const child = bun.spawn([executable, ...args], {
+        cwd,
+        // Droid is a Bun program too, so Orca's own BUN_OPTIONS must not reach it.
+        env: { ...env, PWD: cwd, BUN_OPTIONS: undefined },
+        terminal: { name, cols, rows, data: (_terminal, bytes) => receive(decoder.decode(bytes, { stream: true })) }
+      })
+      return {
+        onData(callback) { receive = callback },
+        onExit(callback) { child.exited.then(callback, callback) },
+        write(input) { child.terminal.write(input) },
+        kill() {
+          // Windows can block on closing a terminal whose process is still running.
+          try { child.kill(process.platform === 'win32' ? undefined : 'SIGHUP') } finally { child.terminal.close() }
+        }
+      }
+    }
+  }
+}
+
+export function loadPty(packages, bun = globalThis.Bun) {
+  if (bun?.Terminal) return bunPty(bun)
   const match = packages.find(dir => existsSync(join(dir, 'package.json')))
   if (!match) throw new Error("Could not find the terminal component bundled with Orca.")
   return require(match)

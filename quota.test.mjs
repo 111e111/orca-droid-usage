@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hostPaths, openLimits, privateSession, readCard, terminalText, unreadableScreen } from './quota.mjs'
+import { hostPaths, loadPty, openLimits, privateSession, readCard, terminalText, unreadableScreen } from './quota.mjs'
 import activate, { deactivate, displayUsage } from './worker.mjs'
 
 const standard = [
@@ -227,4 +227,49 @@ test('a Monthly row split across PTY chunks waits for the reset text before fini
   } }
   const card = await openLimits(pty, '/test/droid', '/test/private', undefined, undefined, 1000)
   assert.deepEqual(card.windows.monthly, { percent: 64, reset: '7 days' })
+})
+
+test('under Bun, usage is read through its own terminal instead of node-pty', async () => {
+  const writes = []
+  const calls = []
+  let command
+  let options
+  const child = {
+    exited: new Promise(() => {}),
+    kill(signal) { calls.push(['kill', signal]) },
+    terminal: {
+      write(input) { writes.push(input); queueMicrotask(() => send(output.get(input))) },
+      close() { calls.push(['close']) }
+    }
+  }
+  // One byte at a time splits every multi-byte border character across chunks.
+  const send = text => { for (const byte of Buffer.from(text)) options.terminal.data(child.terminal, Uint8Array.of(byte)) }
+  const output = new Map([['/limits', '/limits Manage credit usage limits and overage preferences'], ['\r', rateLimits]])
+  const pty = loadPty([], { Terminal: class {}, spawn(...args) {
+    [command, options] = args
+    queueMicrotask(() => send('? for help'))
+    return child
+  } })
+  const card = await openLimits(pty, '/test/droid', '/test/private', 'private-session')
+  assert.deepEqual(card.windows.monthly, { percent: 64, reset: '7 days' })
+  assert.deepEqual(writes, ['/limits', '\r'])
+  assert.equal(command[0], '/test/droid')
+  assert.deepEqual(command.slice(-2), ['--resume', 'private-session'])
+  assert.equal(options.cwd, '/test/private')
+  assert.equal(options.env.PWD, '/test/private')
+  assert.equal(options.env.FACTORY_SESSION_KIND, 'local-only')
+  assert.equal(options.env.BUN_OPTIONS, undefined)
+  assert.deepEqual([options.terminal.cols, options.terminal.rows], [134, 50])
+  assert.deepEqual(calls, [['kill', process.platform === 'win32' ? undefined : 'SIGHUP'], ['close']])
+})
+
+test('under Bun, Droid closing early is reported instead of timing out', async () => {
+  const pty = loadPty([], { Terminal: class {}, spawn() {
+    return { exited: Promise.resolve(1), kill() {}, terminal: { write() {}, close() {} } }
+  } })
+  await assert.rejects(openLimits(pty, '/test/droid', '/test/private'), { message: 'Droid closed before returning usage.' })
+})
+
+test('without Bun, a missing node-pty is still reported', () => {
+  assert.throws(() => loadPty([], null), /terminal component bundled with Orca/)
 })
